@@ -1,0 +1,6 @@
+{
+  "appId": "com.idiomquest.app",
+  "appName": "成語闖關",
+  "webDir": "www",
+  "android": { "allowMixedContent": false }
+}

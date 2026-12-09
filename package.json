@@ -1,0 +1,11 @@
+{
+  "name": "idiom-quest",
+  "version": "1.0.0",
+  "private": true,
+  "description": "成語闖關：給學生的成語小遊戲",
+  "dependencies": {
+    "@capacitor/android": "^6.2.0",
+    "@capacitor/cli": "^6.2.0",
+    "@capacitor/core": "^6.2.0"
+  }
+}
