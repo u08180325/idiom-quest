@@ -259,7 +259,46 @@
   .wrong-item p { font-size: .9375rem; color: var(--muted); }
   .actions { width: 100%; display: grid; gap: 10px; }
 
+  /* 驚喜兌換券 */
+  .surprise { position: relative; width: 100%; display: grid; gap: 12px; justify-items: center; }
+  .confetti { position: absolute; inset: -8px 0 auto; height: 0; pointer-events: none; overflow: visible; }
+  .confetti i {
+    position: absolute; top: 0; width: 9px; height: 14px; border-radius: 2px; opacity: 0;
+    animation: fall 2.4s ease-in forwards;
+  }
+  .confetti i:nth-child(5n+1) { background: var(--seal); }
+  .confetti i:nth-child(5n+2) { background: var(--c2); }
+  .confetti i:nth-child(5n+3) { background: var(--c3); }
+  .confetti i:nth-child(5n+4) { background: var(--c4); }
+  .confetti i:nth-child(5n+5) { background: var(--c1); }
+  @keyframes fall {
+    0% { transform: translateY(0) rotate(0); opacity: 1; }
+    100% { transform: translateY(340px) rotate(540deg); opacity: 0; }
+  }
+  .ticket {
+    width: 100%; background: var(--surface);
+    border: 3px dashed var(--seal); border-radius: 16px;
+    padding: 18px 16px; display: grid; gap: 8px; justify-items: center; text-align: center;
+  }
+  .ticket .amount { font-family: var(--font-display); font-weight: 700; font-size: 3rem; line-height: 1.1; color: var(--seal); }
+  .ticket .amount small { font-size: 1.25rem; }
+  .ticket .meta { font-size: .875rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .ticket.done { border-style: solid; border-color: var(--line); }
+  .ticket.done .amount { color: var(--muted); text-decoration: line-through; }
+  .gate { width: 100%; display: grid; gap: 10px; justify-items: center; text-align: center; background: var(--bg); border-radius: 12px; padding: 14px; }
+  .gate input {
+    font: inherit; font-size: 1.25rem; width: 7em; text-align: center; padding: 8px;
+    border: 2px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink);
+  }
+  .gate .err { color: var(--bad); font-size: .9375rem; min-height: 1.4em; }
+  .voucher-banner {
+    background: var(--surface); border: 2px dashed var(--seal); border-radius: 12px;
+    padding: 12px 14px; display: flex; justify-content: space-between; align-items: center; gap: 12px; text-align: left; width: 100%;
+  }
+  .voucher-banner b { color: var(--seal); }
+  .vlist { display: grid; gap: 12px; width: 100%; }
   @media (prefers-reduced-motion: reduce) {
+    .confetti { display: none; }
     .stamp { animation: none; }
     * { scroll-behavior: auto !important; }
   }
@@ -1337,10 +1376,34 @@
   var TOTAL = 10;
 
   // ---------- 狀態 ----------
-  var S = { screen: 'home', level: 'low', stage: 's1', mode: 'mix', hard: false, qs: [], i: 0, score: 0, picked: null, results: [], wrongs: [], retry: false };
+  var S = { voucher: null, gate: null, screen: 'home', level: 'low', stage: 's1', mode: 'mix', hard: false, qs: [], i: 0, score: 0, picked: null, results: [], wrongs: [], retry: false };
   var best = {};
   var KEY = 'idiom-quest-best-v1';
   try { best = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch (e) { best = {}; }
+  var REWARD = 10; // 每張兌換券的金額（元）
+  var VKEY = 'idiom-quest-vouchers-v1';
+  var vouchers = [];
+  try { vouchers = JSON.parse(localStorage.getItem(VKEY) || '[]') || []; } catch (e) { vouchers = []; }
+  function saveVouchers() { try { localStorage.setItem(VKEY, JSON.stringify(vouchers)); } catch (e) {} }
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function dayStr(t) { var d = new Date(t); return d.getFullYear() + '/' + pad2(d.getMonth() + 1) + '/' + pad2(d.getDate()); }
+  function timeStr(t) { var d = new Date(t); return dayStr(t) + ' ' + pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+  function pending() { return vouchers.filter(function (v) { return !v.done; }); }
+  function stageLabel(level, stageId) {
+    var st = stagesFor(level).filter(function (s) { return s.id === stageId; })[0];
+    return LEVELS[level].name + '・' + (st ? st.name : '');
+  }
+  // 挑戰模式、整輪全對、不是錯題練習，才有機會拿券；同一關一天只發一張
+  function maybeIssueVoucher() {
+    if (!S.hard || S.retry || S.score !== S.qs.length || S.qs.length < TOTAL) return null;
+    var today = dayStr(Date.now());
+    var dup = vouchers.some(function (v) { return v.level === S.level && v.stage === S.stage && dayStr(v.t) === today; });
+    if (dup) return { already: true };
+    var now = Date.now();
+    var v = { id: 'V' + now.toString(36).toUpperCase().slice(-6), t: now, level: S.level, stage: S.stage, amt: REWARD, done: false };
+    vouchers.push(v); saveVouchers();
+    return v;
+  }
   function saveBest() { try { localStorage.setItem(KEY, JSON.stringify(best)); } catch (e) {} }
 
   // ---------- 工具 ----------
@@ -1410,6 +1473,9 @@
       '<h1 class="kai" tabindex="-1" id="focus-target" style="font-size:1.35rem;font-weight:700">選年級、選關卡，開始練習成語</h1>' +
       '<p>每回 10 題，答完會看到成語的意思和例句。</p></header>';
 
+    var pn = pending().length;
+    if (pn) h += '<button class="voucher-banner" data-act="vouchers"><span>你有 <b>' + pn + '</b> 張兌換券還沒兌換</span><span>查看 →</span></button>';
+
     h += '<section><div class="section-label">1　選年級</div><div class="levels">';
     Object.keys(LEVELS).forEach(function (k) {
       h += '<button class="level-btn" data-act="level" data-v="' + k + '" aria-pressed="' + (k === S.level) + '"' +
@@ -1437,7 +1503,8 @@
 
     h += '<section><div class="section-label">4　選難度</div><div class="modes">' +
       '<button class="chip" data-act="hard" data-v="0" aria-pressed="' + (!S.hard) + '">一般</button>' +
-      '<button class="chip" data-act="hard" data-v="1" aria-pressed="' + S.hard + '">挑戰（選項更容易混淆）</button></div></section>';
+      '<button class="chip" data-act="hard" data-v="1" aria-pressed="' + S.hard + '">挑戰（選項更容易混淆）</button></div>' +
+      (S.hard ? '<p class="foot" style="margin-top:8px">挑戰模式整輪 10 題全對，可以拿到一張 ' + REWARD + ' 元兌換券（同一關一天一張）。</p>' : '') + '</section>';
 
     h += '<button class="primary" data-act="start">開始闖關：' + lv.name + (S.hard ? '・挑戰' : '') + '</button>';
     h += '<p class="foot">' + lv.name + '共有 ' + lv.items.length + ' 個成語。最佳成績只會記在這台裝置的瀏覽器裡。成語為各年級常見的通用題庫，尚未對照特定版本的課本。</p>';
@@ -1507,8 +1574,22 @@
       r >= 0.8 ? '很棒喔，只差一點點就滿分！' :
       r >= 0.6 ? '不錯喔，把錯的題目再練習一次吧！' :
       '沒關係，多玩幾次就會越來越熟悉。';
-    var h = '<section class="result">' +
-      '<div class="stamp' + (stamp.length > 1 ? ' small' : '') + '" aria-hidden="true">' + stamp + '</div>' +
+    var v = S.voucher;
+    var h = '<section class="result">';
+    if (v && !v.already) {
+      var conf = '';
+      for (var c = 0; c < 28; c++) conf += '<i style="left:' + (Math.round(c * 3.6 + (c % 3) * 1.3)) + '%;animation-delay:' + ((c * 0.09) % 1.1).toFixed(2) + 's"></i>';
+      h += '<div class="surprise"><div class="confetti" aria-hidden="true">' + conf + '</div>' +
+        '<h2 class="kai" style="font-size:1.5rem;color:var(--seal)">驚喜！挑戰全對</h2>' +
+        '<div class="ticket"><div class="section-label" style="margin:0">成語闖關　兌換券</div>' +
+        '<div class="amount">' + v.amt + '<small> 元</small></div>' +
+        '<p>拿給爸爸媽媽看，可以換 ' + v.amt + ' 元零用錢！</p>' +
+        '<div class="meta">' + stageLabel(v.level, v.stage) + '・挑戰<br>' + timeStr(v.t) + '　編號 ' + v.id + '</div></div>' +
+        '<button class="ghost" data-act="vouchers">給家長確認兌換</button></div>';
+    } else if (v && v.already) {
+      h += '<p class="hint" style="background:var(--surface);border:2px solid var(--line);border-radius:12px;padding:10px 14px">這一關今天已經領過兌換券囉，明天再來挑戰可以再拿！</p>';
+    }
+    h += '<div class="stamp' + (stamp.length > 1 ? ' small' : '') + '" aria-hidden="true">' + stamp + '</div>' +
       '<h1 class="big-score kai" tabindex="-1" id="focus-target">' + S.score + ' / ' + total + '</h1>' +
       '<p>' + msg + '</p>';
     if (S.wrongs.length) {
@@ -1525,10 +1606,46 @@
     app.innerHTML = h;
   }
 
+  function ticketHtml(v) {
+    return '<div class="ticket' + (v.done ? ' done' : '') + '"><div class="amount">' + v.amt + '<small> 元</small></div>' +
+      '<div class="meta">' + stageLabel(v.level, v.stage) + '・挑戰<br>' + timeStr(v.t) + '　編號 ' + v.id +
+      (v.done ? '<br>已於 ' + timeStr(v.doneAt) + ' 兌換' : '') + '</div></div>';
+  }
+  function renderVouchers() {
+    var pend = pending();
+    var done = vouchers.filter(function (v) { return v.done; });
+    var sum = done.reduce(function (s, v) { return s + v.amt; }, 0);
+    var h = '<div class="topbar"><button class="back" data-act="home">← 回首頁</button><span class="tag">兌換券</span><span></span></div>';
+    h += '<h1 class="kai" tabindex="-1" id="focus-target" style="font-size:1.35rem">' + (pend.length ? '有 ' + pend.length + ' 張兌換券等著兌換' : '目前沒有待兌換的兌換券') + '</h1>';
+    h += '<div class="vlist">';
+    pend.forEach(function (v) {
+      h += '<div class="surprise">' + ticketHtml(v);
+      if (S.gate && S.gate.id === v.id) {
+        h += '<div class="gate"><p>家長確認：請算出答案</p><b class="kai" style="font-size:1.5rem">' + S.gate.a + ' + ' + S.gate.b + ' = ?</b>' +
+          '<input id="gate-input" type="text" inputmode="numeric" autocomplete="off" aria-label="答案">' +
+          '<div class="err" id="gate-err" role="alert">' + (S.gate.err || '') + '</div>' +
+          '<button class="primary" data-act="redeem-ok" data-v="' + v.id + '">確認已給 ' + v.amt + ' 元</button>' +
+          '<button class="ghost" data-act="redeem-cancel">取消</button></div>';
+      } else {
+        h += '<button class="primary" data-act="redeem" data-v="' + v.id + '">家長確認：已兌換 ' + v.amt + ' 元</button>';
+      }
+      h += '</div>';
+    });
+    h += '</div>';
+    if (done.length) {
+      h += '<section><div class="section-label">已兌換　共 ' + done.length + ' 張、' + sum + ' 元</div><div class="vlist">';
+      done.slice(-5).reverse().forEach(function (v) { h += ticketHtml(v); });
+      h += '</div>' + (done.length > 5 ? '<p class="foot">只顯示最近 5 張。</p>' : '') + '</section>';
+    }
+    h += '<p class="foot">兌換券記在這台裝置的瀏覽器裡。清除瀏覽器資料或換手機，紀錄就會不見。</p>';
+    app.innerHTML = h;
+  }
+
   function render() {
     app.style.setProperty('--lv', 'var(' + LEVELS[S.level].tone + ')');
     if (S.screen === 'home') renderHome();
     else if (S.screen === 'play') renderPlay();
+    else if (S.screen === 'vouchers') renderVouchers();
     else renderResult();
   }
   function focusTop() {
@@ -1539,7 +1656,7 @@
   // ---------- 流程 ----------
   function startRound(items) {
     S.qs = buildQuestions(items, S.mode, LEVELS[S.level].items, S.hard);
-    S.i = 0; S.score = 0; S.picked = null; S.results = []; S.wrongs = [];
+    S.i = 0; S.score = 0; S.picked = null; S.results = []; S.wrongs = []; S.voucher = null;
     S.screen = 'play';
     render(); focusTop(); window.scrollTo(0, 0);
   }
@@ -1569,6 +1686,7 @@
         var k = bestKey(S.level, S.stage);
         if (best[k] === undefined || S.score > best[k]) { best[k] = S.score; saveBest(); }
       }
+      S.voucher = maybeIssueVoucher();
       S.screen = 'result';
       render(); focusTop(); window.scrollTo(0, 0);
     }
@@ -1588,10 +1706,28 @@
     else if (act === 'next') next();
     else if (act === 'again') { S.retry = false; startRound(stageItems()); }
     else if (act === 'retry') { var w = S.wrongs.slice(); S.retry = true; startRound(w); }
+    else if (act === 'vouchers') { S.gate = null; S.screen = 'vouchers'; render(); focusTop(); window.scrollTo(0, 0); }
+    else if (act === 'redeem') { S.gate = { id: v, a: 11 + Math.floor(Math.random() * 38), b: 11 + Math.floor(Math.random() * 38), err: '' }; render(); var gi = document.getElementById('gate-input'); if (gi) gi.focus(); }
+    else if (act === 'redeem-cancel') { S.gate = null; render(); }
+    else if (act === 'redeem-ok') { confirmRedeem(v); }
     else if (act === 'home') { S.screen = 'home'; render(); focusTop(); window.scrollTo(0, 0); }
   });
 
+  function confirmRedeem(id) {
+    var g = S.gate, inp = document.getElementById('gate-input');
+    if (!g || g.id !== id || !inp) return;
+    if (parseInt(inp.value.trim(), 10) !== g.a + g.b) {
+      g.err = '答案不對，請再試一次';
+      var er = document.getElementById('gate-err'); if (er) er.textContent = g.err;
+      inp.value = ''; inp.focus(); return;
+    }
+    vouchers.forEach(function (x) { if (x.id === id && !x.done) { x.done = true; x.doneAt = Date.now(); } });
+    saveVouchers(); S.gate = null; render(); focusTop();
+  }
   document.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' && S.screen === 'vouchers' && S.gate && document.activeElement && document.activeElement.id === 'gate-input') {
+      e.preventDefault(); confirmRedeem(S.gate.id); return;
+    }
     if (S.screen !== 'play' || S.picked !== null) return;
     var n = parseInt(e.key, 10);
     if (n >= 1 && n <= 4 && S.qs[S.i] && n <= S.qs[S.i].opts.length) pick(n - 1);
@@ -1600,7 +1736,6 @@
   render();
 })();
 </script>
-
 <script>
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", function () {
